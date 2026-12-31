@@ -8,7 +8,7 @@ An agent left alone tends to stop and ask, or hand work back as a list of "next 
 
 ## How it fits
 
-Alice's issue run invokes it after the scoping gate; its ledger becomes her PR's "Decisions to check". It hands the code to `/ship-it` (or `/ship-it-lite`). The `alice` skill carves out the one place she may involve people: her hand-over.
+Alice's issue run invokes it after the scoping gate; the decisions in its ledger that are the reviewer's to make become her PR's "Your decisions", and the rest go with the design choices in its "How". It hands the code to `/ship-it` (or `/ship-it-lite`). The `alice` skill carves out the one place she may involve people: her hand-over.
 
 ## To run it
 

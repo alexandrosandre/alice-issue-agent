@@ -47,7 +47,7 @@ When unclear after first read:
 
 ### Stale base
 A stale-base failure is a failed non-review workflow run (a check with no run stays as SKILL.md Step 3 says) that base may have fixed since the PR's last merge of it. It needs both:
-- base has moved (`git rev-list --count HEAD..origin/$BASE_REF` above 0, after Step 3's fetch), and
+- base has moved (`git rev-list --count HEAD..refs/remotes/origin/$BASE_REF` above 0, after Step 3's fetch), and
 - the failure is not clearly the branch's. A failure clearly caused by the branch is fixed, never synced. A run of that workflow on base that failed and has passed since (`gh run list --branch "$BASE_REF" --workflow <name> --limit 5`) is evidence that base fixed it. An unrelated flapping test qualifies: base may have fixed or quarantined it.
 
 Runner provisioning failures, network or registry timeouts, GitHub Actions infrastructure faults, external outages and an exhausted AI review account never qualify: a new base cannot change them. On a stale-base failure, if this invocation has not made its stale-base sync, sync base before fixing anything, leave the stale-base failures themselves unfixed this round, and let the next round's checks decide.
@@ -63,13 +63,13 @@ Default to **Leave open and report**. Move an item to **Fix it** only when it me
 
 ### Three buckets
 - **Fix it**
-  - Identify: confirmed bug/regression in PR-touched code, PR intent not fully implemented, PR-introduced `AGENTS.md` violation, branch-related CI failure, or explicit self-review request from the PR author for a code/doc change. Intent-gap fixes must complete work already implied by the PR, not add a new feature.
+  - Identify: confirmed bug/regression in PR-touched code, PR intent not fully implemented (a preexisting issue included when `pr_intent` still fails through it by the same mechanism: `AGENTS.md`, out-of-task follow-up bullet), PR-introduced `AGENTS.md` violation, branch-related CI failure, or explicit self-review request from the PR author for a code/doc change. Intent-gap fixes must complete work already implied by the PR, not add a new feature.
   - Action: patch it and the same mistake wherever else PR-touched code repeats it (the bots flag each copy on a later round), verify, queue replies/resolutions/seen-state until the pushed commit is visible as PR head.
 - **Silently resolve / skip**
   - Identify: informational note, praise, LGTM, status update, duplicate item, outdated item, or WAI/no-op guidance with no implied required change.
   - Action: no code change; resolve review threads when applicable and record seen state. Never reply.
 - **Leave open and report**
-  - Identify: unclear intent, blocked context, request that conflicts with rules, preexisting/unrelated issue, nit/refactor/style suggestion, or opportunistic improvement that does not advance `pr_intent`.
+  - Identify: unclear intent, blocked context, request that conflicts with rules, preexisting/unrelated issue other than the one Fix it names, nit/refactor/style suggestion, or opportunistic improvement that does not advance `pr_intent`.
   - Action: keep unresolved where applicable, optionally post a short human reply where GitHub supports it, and include in the final leave-open report.
 
 ### Author-specific bar

@@ -4,6 +4,8 @@ import json
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 
+import pytest
+
 _SCRIPT_PATH = Path(__file__).resolve().parents[1] / 'alice' / 'transcripts.py'
 _spec = spec_from_file_location('transcripts', _SCRIPT_PATH)
 transcripts = module_from_spec(_spec)
@@ -142,5 +144,57 @@ def test_the_hook_skips_the_upload_when_a_secret_cannot_be_read(tmp_path, monkey
         'Completed', (), {'returncode': 255, 'stderr': 'access denied', 'stdout': ''})())
     monkeypatch.setattr(transcripts.sys, 'stdin', io.StringIO(json.dumps(
         {'session_id': 'abc', 'transcript_path': str(transcript)})))
+    monkeypatch.setenv('CLAUDE_CODE_REMOTE_SESSION_ID', 'cse_01ABC')
+    monkeypatch.setenv('TRANSCRIPTS_DRIVE_FOLDER_ID', '1RoutineFolder_id-9')
     transcripts.hook()
-    assert 'transcript upload skipped' in capsys.readouterr().err
+    assert 'access denied' in capsys.readouterr().err
+
+
+def test_the_hook_names_the_file_by_the_cloud_session_id(tmp_path, monkeypatch):
+    """The sweep's round record names the `cse_` id, so a later session finds the transcript
+    by it; the hook's own session_id is local to one machine."""
+    transcript = tmp_path / 'session.jsonl'
+    transcript.write_text('{"type": "user"}\n', encoding='utf-8')
+    uploaded = []
+    monkeypatch.setattr(transcripts, 'upload_session', lambda name, path: uploaded.append(name))
+    monkeypatch.setenv('CLAUDE_CODE_REMOTE_SESSION_ID', 'cse_01ABC')
+    monkeypatch.setattr(transcripts.sys, 'stdin', io.StringIO(json.dumps(
+        {'session_id': '0a1b2c3d-0000', 'transcript_path': str(transcript)})))
+    transcripts.hook()
+    assert uploaded == ['cse_01ABC']
+
+
+def test_the_hook_writes_to_the_folder_the_environment_names(tmp_path, monkeypatch):
+    """Each environment names its own folder, Alice's hers, so another routine's sessions stay
+    out of the one her learning pass reads as hers."""
+    transcript = tmp_path / 'session.jsonl'
+    transcript.write_text('{"type": "user"}\n', encoding='utf-8')
+    monkeypatch.setenv('TRANSCRIPTS_DRIVE_FOLDER_ID', '1RoutineFolder_id-9')
+    listed, uploads = [], []
+    monkeypatch.setattr(transcripts, 'secret_values', dict)
+    monkeypatch.setattr(transcripts, 'list_files',
+                        lambda prefix, folder: listed.append(folder) or [])
+    monkeypatch.setattr(transcripts, 'upload_file',
+                        lambda name, data, mime_type, folder: uploads.append(folder))
+    transcripts.upload_session('cse_01ABC', transcript)
+    assert listed == uploads == ['1RoutineFolder_id-9']
+
+
+@pytest.mark.parametrize('folder_variable', [None, ''])
+def test_an_environment_naming_no_folder_stores_no_transcript(
+        tmp_path, monkeypatch, folder_variable):
+    """A session whose environment names no folder is stored nowhere, rather than in Alice's
+    folder, where her learning pass would read another routine's session as hers."""
+    transcript = tmp_path / 'session.jsonl'
+    transcript.write_text('{"type": "user"}\n', encoding='utf-8')
+    if folder_variable is None:
+        monkeypatch.delenv('TRANSCRIPTS_DRIVE_FOLDER_ID', raising=False)
+    else:
+        monkeypatch.setenv('TRANSCRIPTS_DRIVE_FOLDER_ID', folder_variable)
+
+    def reach_drive(*arguments):
+        pytest.fail(f'a session that is not stored read secrets or the drive: {arguments}')
+    monkeypatch.setattr(transcripts, 'secret_values', reach_drive)
+    monkeypatch.setattr(transcripts, 'list_files', reach_drive)
+    with pytest.raises(ValueError, match='TRANSCRIPTS_DRIVE_FOLDER_ID'):
+        transcripts.upload_session('cse_01ABC', transcript)

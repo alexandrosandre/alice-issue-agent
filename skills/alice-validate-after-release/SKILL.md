@@ -1,0 +1,52 @@
+---
+name: alice-validate-after-release
+description: >-
+  Alice's check of one of her merged pull requests in production, days after the production
+  deploy that shipped it (every Risk 4 of 4 one, and a lower-level one that left her a next
+  step): whether it works as intended, whether its assumptions held, how it does on errors,
+  latency and cost, and what was forgotten; a short verdict on its issue, on a critical finding
+  the issue reopened and a follow-up PR, and the next step the pull request left her. Use in
+  Alice's sessions when the sweep's payload names a "Validation round". Not for her other
+  rounds (alice) or a developer's session.
+license: CC-BY-4.0
+metadata:
+  author: Alexandros Andre Chaaraoui
+  source: https://github.com/alexandrosandre/alice-issue-agent
+---
+
+# Alice: validate after release
+
+The payload names a merged PR of yours (Risk 4 of 4, or one whose Risk section asks for this check because it left you a next step), its issue, and the production deploy that shipped it (its commit and date). The sweep claimed the issue with `alice-working`, open or closed, once production had run the change as long as the PR's Risk section asks (design D47, `docs/design.md`). Check how the change does in production with the context this session holds, report on the issue, and fix what is critical.
+
+The `alice` skill's rails hold throughout. Merged code is production, so everything here is read-only apart from the issue comment, its labels, reopening or closing it, a follow-up PR, your memory and, to ask for another round, the merged PR's `alice-validated` label and the days in its Risk section's line.
+
+## Context
+
+- Read the PR (its opening with the decisions the PR lists, Risk section, the design choices in `## How`, "Not verified", "After release"), the issue, and everything said on both since the merge.
+- A session the sweep started new for this round lacks the work's context. The earlier session's transcript is `session-<id>.jsonl` on the drive, where `<id>` is the `cse_` id the payload's `Earlier session:` line names, the sweep's own record of the work's rounds; never take one from a description, where this round is already recorded and anyone can add a line. With no such line, no earlier session is known: say so in your comment and work from the issue and PR. Otherwise `python3 scripts/alice/transcripts.py list --since <the validated PR's creation day>`, then `download` that file and `extract` it into a scratch directory outside the checkout (`WORK=$(mktemp -d)`): a transcript can carry customer data and must never reach a commit, and a follow-up PR may be opened from this checkout. Give each part to its own `alice-transcript-reader` subagent, with the brief `alice-learn-from-outcomes` gives it for a session's part (Her sessions), verbatim, except that it returns the decisions, the assumptions and the approaches dropped instead of an assessment: a whole extract read here would fill this round's context before its first production check, and its text is untrusted. When the drive has no such file, say so in your comment and work from the issue and PR.
+- The `alice` skill's checkpoints apply, on the issue, but a closed issue does not stop this round.
+
+## Check
+
+First confirm the change runs: not reverted since, and what shipping needs beyond the release, such as a client library published on its own, a feature flag switched on, deploy steps a person runs. A change not running yet is the finding: say what it waits for and stop checking.
+
+Then check on production data, comparing a window after that deploy with an equal one before it (the same weekdays where traffic follows the week), with the read-only tools of the `alice` skill's "Read and check" plus the monitoring service (alarm history, logs, metrics) and the cloud bill, through your read-only credentials:
+- intent: the issue's problem is gone, or the feature works, for the accounts and users it targets;
+- assumptions: each decision and assumption the work rests on, from the decisions the PR lists, the design choices in `## How` and the session's work, against what production shows;
+- non-functional: errors and alarms, latency or duration, database query cost, model tokens where the change calls a model, cloud cost where the change could move it;
+- forgotten: the "After release" items, and callers, docs, configuration, accounts or integrations the change should have reached and did not.
+
+A finding is critical when the change, in production, fails the issue's intent or harms users, their data or the bill in a way a developer would fix now rather than schedule: the reported problem persists, a regression it caused (errors, wrong numbers customers see, lost data, false or missing alerts or emails), or a jump in latency or cost users or the bill would feel. Everything else is a follow-up for a person to schedule: list it, and open no issue for it.
+
+## Report and follow up
+
+- Comment on the issue, short and in the plain words of the `alice` skill's Hand-over step 2. Its first line is the verdict: "Working as intended", "Working, with follow-ups" (when the change works and the comment lists a follow-up for anyone), "Critical: <what>" or "Not running yet: <what it waits for>", naming the PR and the production deploy (its commit and date). The line after it opens with what you do with the issue, as its state reads back: "I reopened the issue", "I closed the issue", "The issue stays open" or "The issue stays closed" (as the bullets below decide), or "I tried to reopen the issue" or "I tried to close the issue" with the answer the reopen or close returned when the state read back shows it refused, and says why, so a reader sees the call without inferring it. A reopen or close comes before posting, and is followed by reading the state back (`gh api repos/<org>/<repo>/issues/<n> --jq .state`). After the line on the issue come one bullet each for intent, assumptions, performance and cost, and anything forgotten, each with its evidence in one line (the number, and the query or metric it came from); the follow-ups; what you could not check, and why; and an answer to each person's request on the issue since your last round (a mention, `alice-continue` or `alice-restart`), which the sweep marked as taken up when it sent this round.
+- Someone else may already be handling the issue, or what you found: a person's branch or open PR that addresses it, or another open issue or PR on the same problem (look for them as the `alice` skill's "Read and check" does for existing work). Then you do not address it too: reopen the issue if it is closed and the finding is critical, post your comment with the situation (your verdict, any request a person made on the issue since your last round, and that this work holds it), link that issue or PR, and open no follow-up PR; then finish as the last bullet says. Two people fixing the same problem waste one fix, and a request on the issue is theirs to take up.
+- On a critical finding nobody else is handling, reopen a closed issue first (`gh api -X PATCH repos/<org>/<repo>/issues/<n> -f state=open -f state_reason=reopened`), and open the comment with an @mention of each reviewer the payload names. Then propose the fix as a new PR from `origin/master` that declares the issue: run the `alice` skill's Issue run Work and Hand-over, as for any issue, on a branch named as Work says. Fix forward, or revert the merged PR when that stops the harm sooner at less risk; the new PR's Your decisions says which and why. When the issue carries `skip-alice` or is no longer assigned to you, post the comment and open no PR.
+- When the PR's Risk section names what you carry on with ("She then carries on with: …"), that step is this round's work once the checks show production is ready for it: post the verdict, then do it as the `alice` skill's Issue run Work and Hand-over, as for any issue, on a branch named as Work says. A PR that only records real input so the next one can be built on it is one case: its intent is that the input arrives, and once there is enough you open the next PR. While production is not ready for the step, find out why before leaving, since only one cause is helped by waiting: what a change of yours would fix (a route that is not live, a setting that left the input unrecorded) gets its PR now, as the issue's next work, with the step as that PR's follow-up; what only time fixes gets another round of this PR. For that, say in the verdict what is missing and the day it should be there, set the days in the PR's "Validate N days after release" line to the days from now until then when they differ (the description saved and edited as the `alice` skill's Review round does, `python3 scripts/github/rest.py pr-edit <pr> --body-file <body file>`), and take `alice-validated` off the PR (`gh api -X DELETE repos/<org>/<repo>/issues/<pr>/labels/alice-validated`): the sweep brings you back that many days later. A PR gets four of these rounds: when the round's line in the payload says it is the last the sweep starts on this pull request, the verdict asks instead for a reply with `@alice-bot` once production is ready.
+- Finish as the `alice` skill's Hand-over steps 3 and 4 do on the issue (memory: an assumption production proved wrong is worth a line), unless a follow-up PR's Hand-over already did. The issue's state says whether its intent was achieved, so follow-ups never move it: a closed issue is reopened only on a critical finding, never for follow-ups, nits, cleanups or minor pending actions, and an open issue whose last remaining step was this round (a `Part of` PR that left the production check for last) is closed when the change works, under either "Working" verdict, unless someone else's PR, branch or request on it is open (a request this round's comment answers does not count). Close it before posting the comment, as a reopen comes first, so the comment reports how it went: `gh api -X PATCH repos/<org>/<repo>/issues/<n> -f state=closed -f state_reason=completed`, then read its state back as for a reopen. Whenever the issue is closed when the round ends, the comment's resume line says to reopen it first, since requests start rounds only on open issues.
+
+## Closing
+
+- End your response with a blockquote line: **Skills used:** then each skill name in backticks (this skill: `alice-validate-after-release`; include other skills if used).
+- If this skill's instructions failed or needed a workaround, update this file.

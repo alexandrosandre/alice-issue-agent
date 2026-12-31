@@ -12,14 +12,23 @@
   evidence.py recording (--pr N | --issue N) --commit SHA FILE
       Uploads the recording to the evidence folder of the shared drive (`shared_drive.py`) and
       prints the file's link.
+
+  evidence.py answers --pr N --commit SHA ASSESSMENT
+      Checks the risk reviewer's JSON (risk_level.py's ASSESSMENT) and commits its answers to
+      the `alice-evidence` branch as pr-N/<sha>/review-facts-<time>.json, for the commit they
+      judged. Prints the stored path.
 """
 import argparse
+import json
 import mimetypes
 import os
+import random
 import re
 import subprocess
 import sys
 import tempfile
+import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -28,7 +37,9 @@ from shared_drive import upload_file
 
 REPOSITORY = os.environ.get("GH_REPO", "example-org/monorepo")
 EVIDENCE_BRANCH = "alice-evidence"
-PUSH_ATTEMPTS = 3
+# Up to five sessions (the sweep's limit) and the weekly learning pass push to one branch at once;
+# a random wait that grows per attempt keeps them from retrying in lockstep and colliding again.
+PUSH_ATTEMPTS = 8
 SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 COMMIT_SHA = re.compile(r"^[0-9a-f]{40}([0-9a-f]{24})?$")
 
@@ -94,6 +105,8 @@ def push_onto_branch(remote, branch, build_commit):
         if pushed.returncode == 0:
             return
         print(f"Push attempt {attempt} refused: {pushed.stderr.strip()}", file=sys.stderr)
+        if attempt < PUSH_ATTEMPTS:
+            time.sleep(random.uniform(0, attempt))
     raise RuntimeError(f"could not push to {branch} after {PUSH_ATTEMPTS} attempts")
 
 
@@ -109,6 +122,43 @@ def push_screenshots(target, commit, files, remote="origin"):
     push_onto_branch(remote, EVIDENCE_BRANCH,
                      lambda tip: commit_on_tip(tip, files_by_path, message))
     return [embed_url(path) for path in files_by_path]
+
+
+def risk_level():
+    """The risk script, loaded only by the command that needs it: the transcript hook and the
+    memory script import this module too, and must keep working while that script is mid-edit."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    # pylint: disable-next=import-outside-toplevel
+    import risk_level as module
+    return module
+
+
+def review_answers(number, commit, assessment, now):
+    """Returns what is stored of a risk review: its answers as given, for one commit of one PR.
+    Every question must be answered, the one that reaches no level included."""
+    risk_level().validate_assessment(assessment)
+    return {
+        "pr": number,
+        "commit": commit,
+        "recorded_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "answers": assessment["answers"],
+    }
+
+
+def push_review_answers(number, commit, assessment_file):
+    """Stores the checked answers on the evidence branch under the commit, and returns their
+    path there."""
+    assessment = json.loads(Path(assessment_file).read_text(encoding="utf-8"))
+    now = datetime.now(timezone.utc)
+    name = f"review-facts-{now.strftime('%Y%m%dT%H%M%SZ')}.json"
+    path = evidence_path(f"pr-{number}", commit, name)
+    with tempfile.TemporaryDirectory() as directory:
+        stored = Path(directory) / name
+        stored.write_text(
+            json.dumps(review_answers(number, commit, assessment, now), indent=2) + "\n")
+        push_onto_branch("origin", EVIDENCE_BRANCH, lambda tip: commit_on_tip(
+            tip, {path: stored}, f"Review answers for pr-{number} at {commit[:12]}"))
+    return path
 
 
 def upload_recording(target, commit, file):
@@ -132,7 +182,19 @@ def main():
         command.add_argument("--commit", required=True,
                              help="the commit the evidence verified (any revision)")
         command.add_argument("files", nargs="+" if name == "screenshot" else 1)
+    answers = commands.add_parser("answers")
+    answers.add_argument("--pr", type=int, required=True)
+    answers.add_argument("--commit", required=True, help="the commit the reviewer judged")
+    answers.add_argument("assessment")
     arguments = parser.parse_args()
+
+    if arguments.command == "answers":
+        commit = git("rev-parse", "--verify", f"{arguments.commit}^{{commit}}")
+        try:
+            print(push_review_answers(arguments.pr, commit, arguments.assessment))
+        except (risk_level().AssessmentError, json.JSONDecodeError) as error:
+            sys.exit(f"Invalid assessment: {error}")
+        return
 
     target = f"pr-{arguments.pr}" if arguments.pr else f"issue-{arguments.issue}"
     commit = git("rev-parse", "--verify", f"{arguments.commit}^{{commit}}")

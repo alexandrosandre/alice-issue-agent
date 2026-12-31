@@ -2,11 +2,11 @@
 # Signs one of Alice's Claude accounts in to claude.ai for the sweep, which sends her rounds into
 # her existing sessions with it (docs/design.md, D38). Stores the sign-in's refresh token in the
 # secret store as alice-sweep/claude-login-<account>, never printing it; the sweep replaces it at
-# each use. A sign-in lasts a fixed number of days, and the sweep warns in its log three days before
-# it ends.
+# each use. A sign-in lasts a fixed number of days, and the sweep run fails, naming the account,
+# from three days before it ends.
 #
 # Usage: bash scripts/alice/sign-in-claude.sh <account>
-#   account 1 owns routine 1 (ALICE_ROUTINE_FIRE_URL), account 2 routine 2 (..._2).
+#   account 1 owns routine 1 (ALICE_ROUTINE_FIRE_URL), account n routine n (..._n).
 # Sign in as that account in the browser that opens; any other account is refused.
 #
 # TODO: wire `secrets-cli` to your secret store's CLI, and list your Alice accounts' emails below.

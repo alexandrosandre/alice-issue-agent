@@ -4,7 +4,11 @@ learning pass (design D12, `docs/design.md`).
 
   transcripts.py hook
       The Stop hook her cloud environment's setup script installs: reads the hook's JSON on
-      stdin and uploads the session's transcript as `session-<session id>.jsonl`,
+      stdin and uploads the session's transcript as `session-<cloud session id>.jsonl` to the
+      folder the environment's TRANSCRIPTS_DRIVE_FOLDER_ID names (Alice's environment names
+      hers), and stores nothing when it names none, so another routine's sessions stay out of her
+      learning pass even when its environment lacks the variable. The file is named by the `cse_`
+      id the sweep's round record names, so a later session finds it,
       updating that file when an earlier turn created it, so each session is one file holding its
       whole transcript. It always exits 0: a failed upload must never stop her turn.
   transcripts.py list --since YYYY-MM-DD
@@ -23,8 +27,8 @@ learning pass (design D12, `docs/design.md`).
       Prints that entry of the extract uncut.
 
 Transcripts carry customer data, so they stay in the drive and the session's machine: never
-in a commit, a PR or an issue (`AGENTS.md`, Customer data). Credentials are redacted before the
-upload. The drive is reached through `shared_drive.py`, as `evidence.py` reaches it.
+in a commit, a PR or an issue (`AGENTS.md`, Customer data). The credentials it knows are redacted
+before the upload. The drive is reached through `shared_drive.py`, as `evidence.py` reaches it.
 """
 import argparse
 import json
@@ -42,6 +46,8 @@ from shared_drive import (DRIVE_CREDENTIAL_NAME, SECRETS_CLI, download_file, lis
 
 PREFIX = "session-"
 SESSION_ID = re.compile(r"[A-Za-z0-9_-]+")
+# A drive folder's id, checked before it goes into a request.
+DRIVE_ID = re.compile(r"[A-Za-z0-9_-]+")
 # The secrets a session reads: the drive credential and the other alice/* secrets her environment
 # reads (a product-analytics read key, a database read login). Each must be readable, or the
 # upload stops rather than send one unredacted. TODO: list yours.
@@ -129,11 +135,16 @@ def upload_session(session_id: str, transcript: Path) -> None:
     """Writes the redacted transcript to the session's one file, creating it on its first turn."""
     if not SESSION_ID.fullmatch(session_id):
         raise ValueError(f"unexpected session id {session_id!r}")
+    folder_id = os.environ.get("TRANSCRIPTS_DRIVE_FOLDER_ID", "")
+    if not folder_id:
+        raise ValueError("the environment sets no TRANSCRIPTS_DRIVE_FOLDER_ID")
+    if not DRIVE_ID.fullmatch(folder_id):
+        raise ValueError(f"unexpected TRANSCRIPTS_DRIVE_FOLDER_ID {folder_id!r}")
     data = redact(transcript.read_text(encoding="utf-8"), secret_values()).encode("utf-8")
     name = f"{PREFIX}{session_id}.jsonl"
-    existing = [item for item in list_files(name) if item["name"] == name]
+    existing = [item for item in list_files(name, folder=folder_id) if item["name"] == name]
     if not existing:
-        upload_file(name, data, "application/jsonl")
+        upload_file(name, data, "application/jsonl", folder_id)
         return
     replace_file(existing[0]["id"], data, "application/jsonl")
 
@@ -141,7 +152,9 @@ def upload_session(session_id: str, transcript: Path) -> None:
 def hook() -> None:
     try:
         event = json.load(sys.stdin)
-        upload_session(event["session_id"], Path(event["transcript_path"]))
+        # The cloud session's own id, which the sweep's round record names; the hook's
+        # session_id appears nowhere on GitHub.
+        upload_session(os.environ["CLAUDE_CODE_REMOTE_SESSION_ID"], Path(event["transcript_path"]))
     except Exception as error:  # pylint: disable=broad-exception-caught
         # A failing hook shows an error on her turn; the learning pass only misses this upload.
         print(f"transcript upload skipped: {error}", file=sys.stderr)

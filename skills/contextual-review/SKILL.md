@@ -15,11 +15,11 @@ metadata:
 
 Behavioral review of the branch diff against the literal session transcripts. Dispatches a single reviewer subagent that reads the transcripts and the diff together, returns severity-tagged findings, and presents them to the user for triage. Invoked on its own, it never auto-fixes.
 
-The name "contextual" is deliberate: this skill complements diff-only reviewers (the coding agent's built-in `/code-review`, the AI security review, the third-party review bots) by adding the one thing they cannot have: session context. Do not rename it to `/code-review`; that collides with the coding agent's built-in command and with the CI review workflow that invokes it.
+The name "contextual" is deliberate: this skill complements diff-only reviewers (the pull-request review bots, such as Bob, and the coding agent's built-in `/code-review`) by adding the one thing they cannot have: session context. Do not rename it to `/code-review`; that collides with the coding agent's built-in command, which `/ship-it`, `/lgtm` and `/autoreview` run.
 
 ## Why this skill, and what it does NOT do
 
-Our PRs already get automated reviews from several bots (the checks `/autoreview` waits on are under its Review Bot Checks).
+Pull requests already get an automated review (the checks `/autoreview` waits on are under its Review Bot Checks).
 
 Plus the repository's test gate script (run by `/test`) gates on the linters, the type checks, the infrastructure-template linter, and the test suites.
 
@@ -66,9 +66,9 @@ Without transcripts, present the message and stop; the PR bots can still review 
 
 1. If the user provided an explicit scope (paths, patterns, or a natural-language area after `/contextual-review`), use that scope.
 2. Otherwise, refresh `origin/master`, then collect changed files from both sources and deduplicate:
-   - Base ref: `git fetch --quiet origin master`
+   - Base ref: `git fetch --quiet --no-tags origin +refs/heads/master:refs/remotes/origin/master`
    - Uncommitted (staged + unstaged): `git diff --name-only HEAD`
-   - Committed on branch: `git diff --name-only origin/master...HEAD` (triple-dot matches GitHub PR diff semantics from the merge-base).
+   - Committed on branch: `git diff --name-only refs/remotes/origin/master...HEAD` (triple-dot matches GitHub PR diff semantics from the merge-base).
 3. Skip lockfiles, build output and vendored code, and experiment folders.
 4. If the scope resolves to zero files, report and stop.
 
@@ -98,7 +98,7 @@ Reviewer prompt (copy verbatim into the subagent task; this is the contract):
 > 2. **Test-coverage of discussed edges** — were edge cases mentioned in the transcripts actually tested?
 > 3. **Design-doc drift** — if the repository's design docs have one for this area, does the code contradict it?
 >
-> **Do NOT flag any of the following topics** — other reviewers (static checkers, post-PR bots, `/simplify`, `/design-review`) cover them:
+> **Leave the following topics out** — other reviewers (static checkers, post-PR bots, `/simplify`, a design review) cover them:
 >
 > - Style, formatting, naming conventions, import order
 > - Lint findings (line length, unused imports, broad `except`, missing type hints, etc.)
@@ -119,7 +119,7 @@ Reviewer prompt (copy verbatim into the subagent task; this is the contract):
 > - **Important** — should fix before PR (real-consequence design issue, missing regression test, unvalidated SQL, missing monitoring on a new serverless function)
 > - **Nit** — optional (small intent drift, minor design preference)
 >
-> Return findings as a structured list: `severity`, `category` (`bug` / `intent` / `design`), `file:line`, `what`, `why_it_matters` (cite transcript evidence verbatim where the finding turns on session context; cite the rule file/line where the finding turns on a codified rule), `suggested_direction`. Do **NOT** edit files.
+> Return findings as a structured list: `severity`, `category` (`bug` / `intent` / `design`), `file:line`, `what`, `why_it_matters` (cite transcript evidence verbatim where the finding turns on session context; cite the rule file/line where the finding turns on a codified rule), `suggested_direction`. Edit no files.
 
 ## Phase 4: Present and Gate
 

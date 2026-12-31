@@ -23,19 +23,21 @@ def read_secret(secret_id: str) -> str:
                           check=True).stdout.strip()
 
 
-def upload_file(name: str, data: bytes, mime_type: str) -> str:
-    """Creates a file in the evidence folder and returns the link a teammate opens it with.
-    Upload resumably: a recording can run past what a single request carries."""
+def upload_file(name: str, data: bytes, mime_type: str, folder: str = EVIDENCE_FOLDER) -> str:
+    """Creates a file in a folder of the drive, the evidence folder unless named, and returns the
+    link a teammate opens it with. Upload resumably: a recording can run past what a single
+    request carries."""
     raise NotImplementedError("TODO: wire to your shared drive's upload API")
 
 
 def replace_file(file_id: str, data: bytes, mime_type: str) -> None:
-    """Replaces the contents of a file in the evidence folder, keeping its ID and link."""
+    """Replaces the contents of a file on the drive, keeping its ID and link."""
     raise NotImplementedError("TODO: wire to your shared drive's update API")
 
 
-def list_files(name_prefix: str, modified_since: str | None = None) -> list[dict]:
-    """Returns the folder's files whose names start with the prefix, oldest change first, each as
+def list_files(name_prefix: str, modified_since: str | None = None,
+               folder: str = EVIDENCE_FOLDER) -> list[dict]:
+    """Returns a folder's files whose names start with the prefix, oldest change first, each as
     {"id", "name", "modified", "size"}; with modified_since (YYYY-MM-DD), only the files
     changed since that day."""
     raise NotImplementedError("TODO: wire to your shared drive's listing API")

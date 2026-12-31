@@ -7,6 +7,9 @@
                                     from issue or PR N
   memory.py remove                  forget the line holding the fact on stdin, given bare or as
                                     `show` prints the line
+  memory.py history                 print every line the file ever held, oldest first, as
+                                    "WRITTEN | REMOVED or in memory | LINE", for the weekly
+                                    learning pass: a line it shows as removed may have been false
 
 The fact comes on stdin, from a quoted heredoc (<<'EOF'), so no shell ever expands text that
 came from an earlier session. Quote the source: an unquoted #N starts a shell comment.
@@ -25,13 +28,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 # pylint: disable-next=wrong-import-position
-from evidence import commit_on_tip, fetch_branch_tip, push_onto_branch
+from evidence import commit_on_tip, fetch_branch_tip, git, push_onto_branch
 
 MEMORY_BRANCH = "alice-memory"
 MEMORY_FILE = "MEMORY.md"
-# A cap keeps the file short enough to read whole at every session start: adding past it means
-# choosing a line to drop first.
-MAX_LINES = 50
 MAX_FACT_LENGTH = 300
 HEADER = ("# Alice's memory\n\nFacts Alice learned on earlier issues, each a claim to check before "
           "relying on it (`alice` skill, Memory).\n")
@@ -60,8 +60,9 @@ def line_fact(line):
 
 
 def added(file_lines, fact, source, today):
-    """Returns the file's lines with the fact appended, refusing a duplicate, a full memory or a
-    fact that is not one visible line."""
+    """Returns the file's lines with the fact appended, refusing a duplicate or a fact that is not
+    one visible line. No session drops a line to make room: the weekly learning pass keeps the file
+    within the size every session reads whole (design D41)."""
     if not fact.strip() or fact.splitlines() != [fact] or len(fact) > MAX_FACT_LENGTH:
         raise ValueError(f"a fact is one line of at most {MAX_FACT_LENGTH} characters")
     # Format characters display as nothing on GitHub yet reach every later session.
@@ -72,22 +73,74 @@ def added(file_lines, fact, source, today):
     facts = [line for line in file_lines if line.startswith("- ")]
     if any(line_fact(line) == fact for line in facts):
         raise ValueError("that fact is already remembered")
-    if len(facts) >= MAX_LINES:
-        raise ValueError(f"memory holds {MAX_LINES} lines: remove the least useful one first")
     kept = file_lines[:-1] if file_lines and not file_lines[-1] else file_lines
     return kept + [f"- {fact} ({today.isoformat()}, {source})", ""]
 
 
 def removed(file_lines, fact):
-    """Returns the file's lines without the line holding the fact: any line equal to it, or a
-    `- ` line holding it without its date and source. Every other line stays as written."""
+    """Returns the file's lines without the one line the name holds: a line equal to it, or a
+    `- ` line it equals without the `- ` or without the date and source too. A name no line or
+    several lines hold is refused. Every other line stays as written."""
     if not fact.strip():
         raise ValueError("name the fact or line to remove")
-    kept = [line for line in file_lines
-            if line != fact and not (line.startswith("- ") and line_fact(line) == fact)]
-    if len(kept) == len(file_lines):
+    matches = [index for index, line in enumerate(file_lines)
+               if line == fact or (line.startswith("- ") and fact in (line[2:], line_fact(line)))]
+    if not matches:
         raise ValueError(f"no remembered line holds {fact!r}")
+    if len(matches) > 1:
+        raise ValueError(f"{len(matches)} lines hold {fact!r}: paste the whole line")
+    kept = file_lines[:matches[0]] + file_lines[matches[0] + 1:]
     return kept
+
+
+def fetch_whole_branch():
+    """Fetches the memory branch with all its commits and returns its tip, or None while it does
+    not exist. A clone that took every branch at a depth holds it cut, and the history would date
+    every line alive at the cut to the cut's day; only this branch is deepened, since lifting the
+    clone's every cut would download the whole repository."""
+    tip = fetch_branch_tip("origin", MEMORY_BRANCH)
+    cuts = Path(git("rev-parse", "--git-path", "shallow"))
+    if tip is None or not cuts.exists():
+        return tip
+    if set(cuts.read_text().split()) & set(git("rev-list", tip).split()):
+        tracking_ref = f"refs/remotes/origin/{MEMORY_BRANCH}"
+        git("fetch", "--quiet", "--no-tags", "--shallow-since=2000-01-01", "origin",
+            f"+refs/heads/{MEMORY_BRANCH}:{tracking_ref}")
+        tip = git("rev-parse", tracking_ref)
+    return tip
+
+
+def history(tip):
+    """Returns every fact line the file ever held as (day written, day removed or None, line),
+    oldest first, from the branch's commits: a merge or a drop leaves the file without the lines
+    it replaced, and only this shows how often sessions wrote the same lesson. A line written
+    again after its removal is listed once per stay."""
+    if tip is None:
+        return []
+    # One log of the file's own diffs, without context lines: a show per commit takes far longer
+    # on a branch that gains a commit per remembered fact. The flags keep a person's git
+    # configuration (colors, an external diff, a hidden root commit) out of what is parsed.
+    # Run from the repository's root, where the file's path is its name whatever directory the
+    # command ran in.
+    log = git("-C", git("rev-parse", "--show-toplevel"), "-c", "log.showRoot=true", "log",
+              "--reverse", "--format=commit %as", "--unified=0", "--no-color", "--no-ext-diff",
+              "--no-textconv", "--no-renames", tip, "--", MEMORY_FILE)
+    stays, open_stays = [], {}
+    # A commit's rows begin at a line the format wrote; a fact holding "commit " never starts one.
+    for commit in ("\n" + log).split("\ncommit ")[1:]:
+        day, *rows = commit.split("\n")
+        left = {row[1:] for row in rows if row.startswith("-- ")}
+        written = {row[1:] for row in rows if row.startswith("+- ")}
+        # A line that only moved, or whose line ending changed, shows as both and stayed.
+        for line in left - written:
+            if line in open_stays:
+                open_stays.pop(line)[1] = day
+        # Sorted, so lines one commit added come out in the same order on every run.
+        for line in sorted(written - left):
+            if line not in open_stays:
+                open_stays[line] = [day, None, line]
+                stays.append(open_stays[line])
+    return [tuple(stay) for stay in stays]
 
 
 def change_memory(apply, message, remote="origin"):
@@ -109,12 +162,16 @@ def main():
     add_parser = commands.add_parser("add", help="remember the fact on stdin")
     add_parser.add_argument("--source", required=True)
     commands.add_parser("remove", help="forget the fact on stdin")
+    commands.add_parser("history", help="print every line the file ever held")
     arguments = parser.parse_args()
-    fact = sys.stdin.read().removesuffix("\n") if arguments.command != "show" else None
+    fact = sys.stdin.read().removesuffix("\n") if arguments.command in ("add", "remove") else None
 
     try:
         if arguments.command == "show":
             print("\n".join(read_file(fetch_branch_tip("origin", MEMORY_BRANCH))))
+        elif arguments.command == "history":
+            for written, left, line in history(fetch_whole_branch()):
+                print(f"{written} | {left or 'in memory'} | {line[2:]}")
         elif arguments.command == "add":
             today = date.today()
             # The message leaves the fact out, so a removed line does not live on in it.

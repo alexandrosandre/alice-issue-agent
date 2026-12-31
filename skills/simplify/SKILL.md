@@ -16,14 +16,14 @@ Take what this branch added and make it shorter and plainer, doing exactly what 
 Only code the user wrote on this branch is in play. Code that arrived through a merge from `master` is someone else's: listing changes with `gh pr diff`, `git show` or per-commit diffs drags it in, so do not use them.
 
 - Paths or patterns the user named, when they named any.
-- Otherwise the union of `git diff --name-only HEAD` (not yet committed) and, after `git fetch --quiet origin master`, `git diff --name-only origin/master...HEAD` (the branch since it forked, as GitHub shows a PR).
+- Otherwise the union of `git diff --name-only HEAD` (not yet committed) and, after `git fetch --quiet --no-tags origin +refs/heads/master:refs/remotes/origin/master`, `git diff --name-only refs/remotes/origin/master...HEAD` (the branch since it forked, as GitHub shows a PR).
 - No changes in git: the files edited earlier in this session.
 
 Skip lockfiles, build output and vendored code, and anything under the experiments folder. Nothing left: say so and stop.
 
 ## 2. Know what must not move
 
-Before editing, read enough around each change to know what other code relies on: what a function takes and returns, what it writes or sends, what it raises. All of that stays exactly as it is, and so does any public interface. Leave alone code whose behavior fast local tests cannot confirm: infrastructure templates, access policies, deploy scripts, client configuration, SQL whose shape was tuned. If the simpler version needs one of these to change, ask the user instead of editing.
+Before editing, read enough around each change to know what other code relies on: what a function takes and returns, what it writes or sends, what it raises. All of that stays exactly as it is, and so does any public interface. Leave alone code whose behavior fast local tests cannot confirm: infrastructure templates, access policies, deploy scripts, client configuration, SQL whose shape was tuned. If the simpler version needs one of these to change, leave the code as it is and list the item in the report.
 
 ## 3. Ask four questions of every hunk
 
@@ -57,7 +57,7 @@ Run the linter of each service you touched and the tests for the modules you cha
 
 ## 5. Report
 
-A few lines: the files you edited, each simplification with its reason in one sentence, the lint and test results, and every pair of mechanisms for one goal you left in place. If the code was already clean, say that.
+A few lines: the files you edited, each simplification with its reason in one sentence, the lint and test results, every pair of mechanisms for one goal you left in place, and the code left as it is under step 2, each item with its reason. If the code was already clean, say that.
 
 ## Closing
 
