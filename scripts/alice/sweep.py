@@ -2225,10 +2225,13 @@ class Sessions:  # pylint: disable=too-few-public-methods
     Every account is tried until one delivers, since the others answer that they cannot reach
     the session. An account that needs a person to sign it in again,
     now or within LOGIN_RENEWAL_LEAD_TIME, is kept in `attention`, which fails the sweep run.
+    `off` lists the accounts a person turned off, which are not tried.
     """
 
-    def __init__(self, accounts: list[int], log=print, run=subprocess.run):
+    def __init__(self, accounts: list[int], off: Collection[int] = (), log=print,
+                 run=subprocess.run):
         self.accounts = accounts
+        self.off = off
         self.log = log
         self.run = run
         self.attention: list[str] = []
@@ -2238,8 +2241,9 @@ class Sessions:  # pylint: disable=too-few-public-methods
 
     def __call__(self, session_url: str, text: str) -> int:
         """Send `text` into the session; returns the account that delivered it."""
-        failures = []
-        gone = True
+        failures = [f"account {account} is turned off" for account in sorted(self.off)]
+        # A session no account finds may belong to one turned off, so it is not known to be gone.
+        gone = not self.off
         for account in self.accounts:
             config_dir = self._signed_in(account)
             if config_dir is None:
@@ -2829,7 +2833,7 @@ def main() -> int:
         [(account, functools.partial(fire_routine, url, token)) for account, url, token in on],
         first=int(now.timestamp() // 600),
     )
-    send = Sessions([account for account, _, _ in on])
+    send = Sessions([account for account, _, _ in on], off=off)
     github = GitHub(args.repo, os.environ.get("ALICE_REACTION_TOKEN", ""))
     try:
         github.check_reaction_token()

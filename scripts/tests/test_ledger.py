@@ -1,4 +1,5 @@
 """Tests for ledger.py: how an agent PR and its issue are classified."""
+import subprocess
 import sys
 from datetime import datetime, timezone
 from importlib.util import module_from_spec, spec_from_file_location
@@ -621,6 +622,21 @@ def test_review_facts_paths_groups_the_stored_answers_by_pull_request(monkeypatc
 
     assert ledger.review_facts_paths('o/r') == {
         7: [f'pr-7/{sha}/review-facts-20261211T100000Z.json']}
+
+
+def test_a_missing_evidence_branch_holds_no_answers_and_another_failure_is_raised(monkeypatch):
+    """Before the first stored evidence the branch does not exist, and the ledger is still
+    written; an outage must not read as "no answers"."""
+    def failing(message):
+        def github(_path):
+            raise subprocess.CalledProcessError(1, 'gh', stderr=message)
+        return github
+
+    monkeypatch.setattr(ledger, 'github', failing('gh: Not Found (HTTP 404)'))
+    assert ledger.review_facts_paths('o/r') == {}
+    monkeypatch.setattr(ledger, 'github', failing('gh: Bad Gateway (HTTP 502)'))
+    with pytest.raises(subprocess.CalledProcessError):
+        ledger.review_facts_paths('o/r')
 
 
 def test_summarize_counts_the_qualifying_prs_by_what_became_of_them():

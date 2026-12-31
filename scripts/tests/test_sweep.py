@@ -2630,6 +2630,7 @@ class RoutinesTests(unittest.TestCase):
             fire("Issue #1", set())
             fire("Issue #2", set())
             signed_in.extend(send.accounts)
+            self.assertEqual(set(send.off), {1, 2})
             return 0
 
         def fire_routine(url, token, _text):
@@ -2893,6 +2894,16 @@ class SessionsTests(unittest.TestCase):
             with self.assertRaises(sweep.SessionUnreachable):
                 send("s1", "Issue #1")
             self.assertEqual(bool(send.attention), kept, commands.__dict__)
+
+    def test_a_session_nobody_finds_may_belong_to_an_account_turned_off(self):
+        """Only with every account on does "not found" from each mean the session is gone; else
+        the round would be declared dead while its session waits on the account turned off."""
+        for off, gone in (((), True), ((2,), False)):
+            send = sweep.Sessions([1], off=off, log=lambda _line: None,
+                                  run=FakeCommands({1: set()}))
+            with self.assertRaises(sweep.SessionUnreachable) as raised:
+                send("s1", "Issue #1")
+            self.assertEqual(raised.exception.gone, gone, off)
 
     def test_a_rejected_sweep_key_is_one_problem_not_one_per_account(self):
         """The sweep's key to the secret store fails every account's read alike; no account is at

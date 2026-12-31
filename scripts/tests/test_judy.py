@@ -377,7 +377,7 @@ class ChecksTests(unittest.TestCase):
         for name, (check_runs, runs) in cases.items():
             with self.subTest(name):
                 self.assertFalse(judy.bob_reviewed(check_runs, self.workflow_runs + runs))
-        # Bob's runs are judged here alone: a second run of his that was cancelled, beside the
+        # Bob's runs are judged here alone: a second run of its that was cancelled, beside the
         # one that reviewed the head, is no failed check, and one still running none either.
         runs = self.workflow_runs + [bob_run(20, "cancelled"), bob_run(21, "success"),
                                      bob_run(22, None)]

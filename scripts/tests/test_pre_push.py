@@ -80,7 +80,8 @@ def fixture_clone(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("path", [".github/workflows/ci.yml", ".github/actions/x/action.yml",
-                                  ".github/workflows/pr\u00e9.yml"])
+                                  ".github/workflows/pr\u00e9.yml",
+                                  '.github/workflows/a"b.yml'])
 def test_new_branch_changing_workflow_or_action_files_is_refused(clone, path):
     """A first push of a branch whose commits touch workflow or action files is refused."""
     commit_file(clone, "app.py", "print(1)\n")

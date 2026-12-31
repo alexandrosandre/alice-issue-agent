@@ -497,7 +497,13 @@ def review_facts_paths(repo: str) -> Dict[int, List[str]]:
     """Where the evidence branch holds stored review answers, per PR number. One call for the
     whole branch: the contents API lists a folder in one answer of at most 1,000 entries and
     ignores `page`."""
-    tree = github(f'repos/{repo}/git/trees/{EVIDENCE_BRANCH}?recursive=1')
+    try:
+        tree = github(f'repos/{repo}/git/trees/{EVIDENCE_BRANCH}?recursive=1')
+    except subprocess.CalledProcessError as error:
+        # The branch exists only once some evidence was stored.
+        if 'HTTP 404' in error.stderr:
+            return {}
+        raise
     if tree.get('truncated'):
         raise RuntimeError(f'the {EVIDENCE_BRANCH} tree is too large for one listing')
     paths: Dict[int, List[str]] = defaultdict(list)

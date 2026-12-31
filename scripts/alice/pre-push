@@ -33,12 +33,12 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     while read -r commit; do
         # --cc lists a merge's paths only where the result differs from every parent, so a clean
         # merge of master's own workflow changes passes and a conflict resolution in one does not.
-        while read -r path; do
+        while IFS= read -r -d '' path; do
             case "$path" in
                 .github/workflows/* | .github/actions/*) blocked+=("${commit:0:12} $path") ;;
             esac
-        # quotePath off: git would escape a name with an accent, and the pattern would miss it.
-        done < <(git -c core.quotePath=false diff-tree -r --root --cc --name-only --no-commit-id "$commit")
+        # -z: git would escape a name with an accent or a quote, and the pattern would miss it.
+        done < <(git diff-tree -z -r --root --cc --name-only --no-commit-id "$commit")
     done < <(git rev-list "$local_sha" --not "${exclude[@]}")
 done
 
