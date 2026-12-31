@@ -1,4 +1,7 @@
-"""Tests for Alice's pre-push hook, which refuses pushes that change CI workflow files."""
+"""Tests for Alice's pre-push hook, which refuses pushes that change CI workflow files, pushes
+during an unfinished merge, and pushes to an issue's branch once a person stopped her on it."""
+import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -26,11 +29,43 @@ def commit_file(directory, path, content):
     assert git(directory, "commit", "--quiet", "-m", f"change {path}").returncode == 0
 
 
+# Stands in for `gh api repos/<repo>/issues/<n> --jq <filter>`: applies the filter to the issue
+# JSON in FAKE_ISSUE with the real jq, or fails like an unreachable API when FAKE_ISSUE is unset.
+FAKE_GH = """#!/bin/bash
+[ -n "${FAKE_ISSUE:-}" ] || exit 1
+while [ $# -gt 0 ]; do
+    [ "$1" = --jq ] && { printf '%s' "$FAKE_ISSUE" | jq -r "$2"; exit; }
+    shift
+done
+exit 1
+"""
+
+# Stands in for coreutils' timeout, which macOS lacks and Alice's cloud sessions have.
+FAKE_TIMEOUT = """#!/bin/bash
+shift
+exec "$@"
+"""
+
+
+def issue(labels=(), assignees=("alice-bot",)):
+    """The issue JSON the fake gh answers with."""
+    return json.dumps({"labels": [{"name": name} for name in labels],
+                       "assignees": [{"login": login} for login in assignees]})
+
+
 @pytest.fixture(name="clone")
 def fixture_clone(tmp_path, monkeypatch):
-    """A clone of a bare remote whose master already holds a workflow, with the hook installed."""
+    """A clone of a bare remote whose master already holds a workflow, with the hook installed and
+    a gh that reports issue 1 as still Alice's."""
     for name, value in GIT_IDENTITY.items():
         monkeypatch.setenv(name, value)
+    bin_directory = tmp_path / "bin"
+    bin_directory.mkdir()
+    for name, script in (("gh", FAKE_GH), ("timeout", FAKE_TIMEOUT)):
+        (bin_directory / name).write_text(script)
+        (bin_directory / name).chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_directory}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("FAKE_ISSUE", issue())
     remote = tmp_path / "remote.git"
     clone = tmp_path / "clone"
     git(tmp_path, "init", "--quiet", "--bare", "--initial-branch=master", str(remote))
@@ -44,7 +79,8 @@ def fixture_clone(tmp_path, monkeypatch):
     return clone
 
 
-@pytest.mark.parametrize("path", [".github/workflows/ci.yml", ".github/actions/x/action.yml"])
+@pytest.mark.parametrize("path", [".github/workflows/ci.yml", ".github/actions/x/action.yml",
+                                  ".github/workflows/pr\u00e9.yml"])
 def test_new_branch_changing_workflow_or_action_files_is_refused(clone, path):
     """A first push of a branch whose commits touch workflow or action files is refused."""
     commit_file(clone, "app.py", "print(1)\n")
@@ -86,3 +122,54 @@ def test_merging_master_that_changed_a_workflow_is_allowed(clone):
     pushed = git(clone, "push", "origin", "alice-1-fix")
 
     assert pushed.returncode == 0, pushed.stderr
+
+
+def test_a_push_during_an_unfinished_merge_is_refused(clone):
+    """A merge stopped on a conflict leaves HEAD before the merge; pushing then would send the
+    branch without master, so the push waits for the merge to be committed. A push of another
+    ref, as memory.py makes, still goes through."""
+    commit_file(clone, "app.py", "print(1)\n")
+    assert git(clone, "push", "--quiet", "origin", "alice-1-fix").returncode == 0
+    git(clone, "checkout", "--quiet", "master")
+    commit_file(clone, "app.py", "print(2)\n")
+    assert git(clone, "push", "--quiet", "--no-verify", "origin", "master").returncode == 0
+    git(clone, "checkout", "--quiet", "alice-1-fix")
+    commit_file(clone, "app.py", "print(3)\n")
+    assert git(clone, "merge", "--quiet", "origin/master").returncode != 0
+
+    pushed = git(clone, "push", "origin", "alice-1-fix")
+
+    assert pushed.returncode != 0
+    assert "merge is in progress" in pushed.stderr
+    memory_push = git(clone, "push", "origin", "HEAD~1:refs/heads/alice-memory")
+    assert memory_push.returncode == 0, memory_push.stderr
+
+
+@pytest.mark.parametrize("stopped_issue", [
+    issue(labels=("Bug", "skip-alice")),
+    issue(assignees=("someone",)),
+])
+@pytest.mark.parametrize("refspec", ["alice-1-fix", "HEAD", "HEAD:alice-1-fix"])
+def test_a_push_after_a_person_stopped_alice_on_the_issue_is_refused(
+        clone, monkeypatch, stopped_issue, refspec):
+    """skip-alice on the branch's issue, or alice-bot no longer assigned, refuses the push, however
+    the push names the branch."""
+    commit_file(clone, "app.py", "print(1)\n")
+    monkeypatch.setenv("FAKE_ISSUE", stopped_issue)
+
+    pushed = git(clone, "push", "origin", refspec)
+
+    assert pushed.returncode != 0
+    assert "a person took it over" in pushed.stderr
+
+
+def test_an_unreadable_issue_lets_the_push_through(clone, monkeypatch):
+    """A failed lookup warns and pushes: the checkpoints remain the rule, and a GitHub outage
+    must not hold every push."""
+    commit_file(clone, "app.py", "print(1)\n")
+    monkeypatch.delenv("FAKE_ISSUE")
+
+    pushed = git(clone, "push", "origin", "alice-1-fix")
+
+    assert pushed.returncode == 0, pushed.stderr
+    assert "could not read issue #1" in pushed.stderr

@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+"""Git commit-msg hook for Alice's sessions: refuses a commit whose body breaks a paragraph across
+lines. AGENTS.md says never to hard-wrap prose, commit bodies included, and its 100-character
+limit is for source code only; a rule alone leaves some bodies wrapped, and she may not amend a
+commit once made. Installed by the `alice` skill at session start; it reads only the message file
+git passes it."""
+# pylint: disable=invalid-name  # git names the hook file commit-msg
+import re
+import sys
+
+# Lines that hold no running prose: trailers and issue references, and headings.
+TRAILER = re.compile(
+    r"^([A-Za-z][A-Za-z0-9-]*: \S|(Fix|Fixe[sd]|Part of|Close[sd]?|Resolve[sd]?|Refs?) #\d)")
+NOT_PROSE = re.compile(r"^#")
+LIST_ITEM = re.compile(r"^([-*+]|\d+[.)])[ \t]")
+# A fence marker anywhere on a line: triple backticks, or tildes opening a line after any quote or
+# list markers. The check stops at the first, since where a fence ends is ambiguous and a wrong
+# guess refuses valid text; a commit body rarely holds one.
+FENCE_MARK = re.compile(r"```|^[ \t>]*(?:(?:[-*+]|\d+[.)])[ \t]+)*~~~")
+# What `git commit -v` adds below this line is the diff, which git strips after the hook runs.
+SCISSORS = re.compile(r"^# -+ >8 -+$")
+# A line is complete when it ends a sentence (. ! ? : or an ellipsis, before any closing
+# bracket, quote or emphasis mark), on a closing bracket, quote or backtick, or on a URL.
+SENTENCE_END = re.compile(
+    r"(([.!?:]|\u2026)[)\]\"'`*_\u201d\u2019]*|[)\]\"'`\u201d\u2019]|https?://\S+)$")
+# A wrapped line is long and stops mid-sentence, and the next one carries on in lowercase: a
+# line that starts with a capital or a symbol is read as starting anew (nearly every wrapped body
+# continues in lowercase).
+MIN_WRAPPED_LENGTH = 50
+
+
+def wrapped_lines(message):
+    """The (line, next line) pairs of the body where a paragraph continues on the next line.
+
+    Only plain paragraphs before any fence marker count, continued in lowercase, the form nearly
+    every wrapped body takes: a list item, a quote, an indented line, a heading, a table row, a
+    trailer, a line of one token and everything from a fence on are left alone, since refusing a
+    valid message blocks the work while a missed wrap costs nothing."""
+    lines = message.split("\n")
+    body = lines[2:] if len(lines) > 2 and not lines[1].strip() else lines[1:]
+    pairs, last = [], None
+    for line in body:
+        if SCISSORS.match(line) or FENCE_MARK.search(line):
+            break
+        # A line of one token (a URL, a path) is no prose, however long, nor a table row.
+        plain = (" " in line.strip() and "|" not in line and line[:1] not in " \t>"
+                 and not LIST_ITEM.match(line) and not TRAILER.match(line)
+                 and not NOT_PROSE.match(line))
+        if (plain and last and len(last) >= MIN_WRAPPED_LENGTH and line[:1].islower()
+                and not SENTENCE_END.search(last)):
+            pairs.append((last, line))
+        last = line.rstrip() if plain else None
+    return pairs
+
+
+def main():
+    with open(sys.argv[1], encoding="utf-8") as message_file:
+        pairs = wrapped_lines(message_file.read())
+    if not pairs:
+        return 0
+    line, next_line = pairs[0]
+    print("commit-msg: refused. The body breaks a paragraph across lines (AGENTS.md: never "
+          "hard-wrap prose; the 100-character limit is for source code only):\n"
+          f"  {line}\n  {next_line}\n"
+          "Commit again with each paragraph of the body on a single line.", file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

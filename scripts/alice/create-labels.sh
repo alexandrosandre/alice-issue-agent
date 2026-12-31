@@ -22,3 +22,11 @@ create_label "alice-continue" "1d76db" \
     "A person asks Alice to continue from where she stopped."
 create_label "alice-restart" "006b75" \
     "A person asks Alice to start over: a new branch, her earlier PR closed."
+create_label "alice-validated" "c5def5" \
+    "Alice's check of this merged pull request in production has started."
+create_label "alice-self-merge" "0e8a16" \
+    "The sweep: Alice merges this pull request herself, with no person's approval."
+create_label "alice-block-automerge" "d93f0b" \
+    "A person keeps this pull request for their own approval: Alice does not merge it herself."
+create_label "alice-interrupted" "e99695" \
+    "Alice's session stopped on an API error, such as a usage limit; the sweep asks it to carry on."

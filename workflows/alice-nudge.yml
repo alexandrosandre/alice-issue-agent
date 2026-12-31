@@ -5,7 +5,8 @@ name: Alice nudge
 # activity on an issue assigned to her or on her PR (assignment, labels, edits, comments, reviews)
 # and on a person's comment that @mentions her; the sweep itself decides what starts. Triage acts
 # as bots, whose labels and assignments count as an issue's activity but start no workflow, so its
-# run finishing nudges too.
+# run finishing nudges too. Her own session ending a round (it removes alice-working) nudges at
+# once: that frees one of her running sessions, and her pull request, for a round that was waiting.
 on:
   issues:
     types: [assigned, unassigned, labeled, unlabeled, edited]
@@ -21,8 +22,9 @@ on:
     workflows: ["Issue Triage"]
     types: [completed]
 
-# Every event gets its own wait, with no debounce: the sweep after the last one finds the quiet
-# period over, and the sweep's own concurrency group folds the dispatches into one run.
+# Every event of a person's or of triage's gets its own wait, with no debounce: the sweep after
+# the last one finds the quiet period over, and the sweep's own concurrency group folds the
+# dispatches into one run.
 
 permissions:
   contents: read
@@ -31,6 +33,8 @@ jobs:
   nudge:
     if: >-
       vars.ALICE_SWEEP_ENABLED == 'true' && (github.event_name == 'workflow_run' || (
+      github.event.sender.login == 'alice-bot' && github.event.action == 'unlabeled' &&
+      github.event.label.name == 'alice-working') || (
       github.event.sender.type == 'User' && github.event.sender.login != 'alice-bot' && (
         (github.event.issue && contains(github.event.issue.assignees.*.login, 'alice-bot')) ||
         (github.event.issue.pull_request && github.event.issue.user.login == 'alice-bot') ||
@@ -42,12 +46,32 @@ jobs:
       actions: write
     steps:
       # A dispatch runs master's sweep whichever branch the event came from; the workflow token
-      # may start workflow_dispatch runs, unlike the other events it sends. The wait is the sweep's
-      # QUIET_PERIOD plus a margin (scripts/tests/test_sweep.py holds them together).
+      # may start workflow_dispatch runs, unlike the other events it sends. The wait is shorter
+      # than the sweep's QUIET_PERIOD by less than a dispatched sweep takes to reach its first
+      # read, so the wait for a runner overlaps the quiet period and the sweep still finds the
+      # request quiet. An event on her pull request gets an earlier sweep too: a review-comment
+      # round is picked START_LEAD before the quiet period ends, and the later sweep serves what
+      # waits the whole period, such as a merge round or a mention sent into her running session
+      # (scripts/tests/test_sweep.py holds the waits and the sweep's periods together). The
+      # early dispatch failing must not cost the later one.
       - name: Wait for the quiet period, then run the sweep
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          RELEASED: >-
+            ${{ github.event.action == 'unlabeled' && github.event.sender.login == 'alice-bot' }}
+          ON_HER_PULL_REQUEST: >-
+            ${{ github.event.pull_request.user.login == 'alice-bot' ||
+            (github.event.issue.pull_request && github.event.issue.user.login == 'alice-bot') }}
         run: |
-          sleep 320
+          if [ "$RELEASED" != "true" ]; then
+            if [ "$ON_HER_PULL_REQUEST" = "true" ]; then
+              sleep 40
+              gh workflow run alice-sweep.yml --ref master -f dry_run=false -f nudged=true ||
+                echo "::warning::The early sweep was not dispatched"
+              sleep 60
+            else
+              sleep 100
+            fi
+          fi
           gh workflow run alice-sweep.yml --ref master -f dry_run=false -f nudged=true

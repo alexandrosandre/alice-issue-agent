@@ -1,7 +1,7 @@
 cff-version: 1.2.0
 message: "If you use or adapt this material, please credit it as below."
 title: "Alice: an unattended issue agent"
-abstract: "An unattended coding agent that turns assigned GitHub issues into tested, risk-assessed pull requests and merges only on a human reviewer's approval."
+abstract: "An unattended coding agent that turns assigned GitHub issues into tested, risk-assessed pull requests, merges on a human reviewer's approval, and checks its riskiest changes in production after release."
 type: software
 authors:
   - family-names: "Andre Chaaraoui"

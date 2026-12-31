@@ -8,7 +8,7 @@ An approval is for the code the approver saw. The skill fingerprints the PR's ow
 
 ## How it fits
 
-Alice's Merge round runs it with the issue reviewer's GitHub approval as the go and the approved commit as the SHA it compares against. It is the only way she merges.
+Alice's Merge round runs it with the issue reviewer's GitHub approval as the go and the approved commit as the SHA it compares against. It is the only way she merges, also when the go comes from the sweep in the self-merge trial, which is off by default (D54 in `docs/design.md`).
 
 ## Canonical home
 

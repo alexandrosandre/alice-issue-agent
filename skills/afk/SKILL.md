@@ -18,8 +18,8 @@ The user is away and cannot answer questions until they return. Work like a prin
 Standing rails, whatever stage the session is in:
 
 - All AGENTS.md rules stay in force — autonomy widens which decisions you take, not what you are allowed to touch.
-- Merge authority stays with the user: never merge, and never invoke the merging skills (/lgtm, /yolo).
-- Involving other people stays with the user: never @mention, CC, FYI, assign, or request review from anyone, anywhere (PR bodies, comments, issues, automation prompts), and never suggest whom to involve — a mention notifies a real person, in the user's name, about work the user has not approved yet. Leave addressee slots blank; the user routes attention when they return. (An unattended agent's own skill may carve out where it hands over, as `alice` does.)
+- Merge authority stays with the user: merge or invoke the merging skill (/lgtm) only on the user's own go once they return or, in an Alice session, through /lgtm on the go her skill's Merge round checks; nothing during the unattended work is that go.
+- Involving other people stays with the user: @mention, CC, FYI, assign or request review from nobody, anywhere (PR bodies, comments, issues, automation prompts), and suggest no one to involve, except the mentions, assignments and review requests the alice skill allows in an Alice session — a mention notifies a real person, in the user's name, about work the user has not approved yet. Outside an Alice session, leave addressee slots blank; the user routes attention when they return.
 - Don't hand work back: no task chips for the user to click later — that is the work this run exists to do. Do it, or ledger why not.
 
 ## Carry the work forward

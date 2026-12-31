@@ -4,13 +4,30 @@
 # secrets before anyone reviews it, and the agent reads untrusted text, so a person applies such
 # changes (design D10, docs/design.md). A push ruleset enforces the
 # same on GitHub; this hook makes the refusal clean and says what to do instead.
+# It also refuses a push while a merge is unfinished, and a push to an issue's branch once a person
+# stopped Alice on that issue (below).
 # Installed by the `alice` skill at session start.
 set -euo pipefail
 
 remote="$1"
+repository="${GH_REPO:-example-org/monorepo}"
+
+# A merge that stopped on conflicts leaves HEAD at the pre-merge commit, so a `git merge ...; git
+# push` sends the branch without master and reads as done. Pushes of other refs, such as
+# memory.py's to alice-memory, carry no half-merged branch.
+merging=$(git rev-parse -q --verify MERGE_HEAD || true)
+checked_out=$(git symbolic-ref -q HEAD || true)
+
 blocked=()
-while read -r _local_ref local_sha _remote_ref remote_sha; do
+issues=()
+while read -r local_ref local_sha remote_ref remote_sha; do
     [[ "$local_sha" =~ ^0+$ ]] && continue # a branch deletion pushes no commits
+    if [ -n "$merging" ] && { [ "$local_ref" = HEAD ] || [ "$local_ref" = "$checked_out" ]; }; then
+        echo "pre-push: refused. A merge is in progress: resolve and commit it (or abort it)." >&2
+        exit 1
+    fi
+    # The branch being updated, whatever names it on this side (`git push origin HEAD` included).
+    [[ "$remote_ref" =~ ^refs/heads/alice-([0-9]+)- ]] && issues+=("${BASH_REMATCH[1]}")
     exclude=(--remotes="$remote")
     [[ "$remote_sha" =~ ^0+$ ]] || exclude+=("$remote_sha")
     while read -r commit; do
@@ -20,8 +37,26 @@ while read -r _local_ref local_sha _remote_ref remote_sha; do
             case "$path" in
                 .github/workflows/* | .github/actions/*) blocked+=("${commit:0:12} $path") ;;
             esac
-        done < <(git diff-tree -r --root --cc --name-only --no-commit-id "$commit")
+        # quotePath off: git would escape a name with an accent, and the pattern would miss it.
+        done < <(git -c core.quotePath=false diff-tree -r --root --cc --name-only --no-commit-id "$commit")
     done < <(git rev-list "$local_sha" --not "${exclude[@]}")
+done
+
+# A person who takes the issue over adds skip-alice or unassigns her (alice skill, Checkpoints),
+# and from then on she pushes nothing: a round under way would otherwise keep pushing until it next
+# read the issue. A failed lookup lets the push through.
+for issue in "${issues[@]+"${issues[@]}"}"; do
+    still_hers='(.labels | map(.name) | index("skip-alice")) == null
+        and (.assignees | map(.login) | index("alice-bot")) != null'
+    answer=$(timeout 20 gh api "repos/$repository/issues/$issue" --jq "$still_hers" \
+        2>/dev/null) || {
+        echo "pre-push: could not read issue #$issue's labels" >&2
+        continue
+    }
+    [ "$answer" = true ] && continue
+    echo "pre-push: refused. Issue #$issue carries skip-alice or no longer has alice-bot" >&2
+    echo "assigned: a person took it over. Stop as the alice skill's Checkpoints say." >&2
+    exit 1
 done
 
 [ ${#blocked[@]} -eq 0 ] && exit 0
@@ -29,8 +64,8 @@ done
     echo "pre-push: refused. These commits change CI workflow or composite-action files:"
     printf '  %s\n' "${blocked[@]}"
     echo "Alice never pushes .github/workflows/** or .github/actions/** (design D10): GitHub would"
-    echo "run them with the repository's secrets before review. Take those paths out of the unpushed"
-    echo "commits, and put the change in the PR description as a patch in a \`\`\`diff block"
-    echo "(git diff <base> -- .github/workflows .github/actions) for a person to apply."
+    echo "run them with the repository's secrets before review. Take those paths out of the"
+    echo "unpushed commits, and put the change in the PR description as a patch in a"
+    echo "\`\`\`diff block (git diff <base> -- .github/workflows .github/actions) for a person to apply."
 } >&2
 exit 1
