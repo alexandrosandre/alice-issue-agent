@@ -30,11 +30,11 @@ A failed sweep run means a person has something to fix, and its error names it:
 
 An outage, a network failure or a runner without its tools only warns, since the next run may not meet it. So does a sweep that cannot read your production deploys: checks after release then wait.
 
-To turn accounts off for a while without losing their setup, list their numbers in the repository variable `ALICE_ACCOUNTS_OFF`, such as `2,3` (account 1 is the one whose secrets have no suffix). The sweep then starts no session on them and signs none in, so their refusals fail no run; at least one account stays on. Only its own account can send into a session, so a round on an issue whose session belongs to an account turned off starts a new session: let running work finish before turning an account off. A round that stopped on an error there (`alice-interrupted`, below) stays marked and is tried again until the account is back on or its tries run out.
+To turn accounts off for a while without losing their setup, list their numbers in the repository variable `ALICE_ACCOUNTS_OFF`, such as `2,3` (account 1 is the one whose secrets have no suffix). The sweep then starts no session on them and signs none in, so their refusals fail no run; at least one account stays on. Only its own account can send into a session, so a round on an issue whose session belongs to an account turned off starts a new session: let running work finish before turning an account off. A round that stopped on an error there (`alice-interrupted`, below) stays marked and is tried again, each failed try failing the sweep's run, until the account is back on or its tries run out.
 
 ## Updating from her first public version
 
-The sweep now records each round in the item's description, and it does not read the `<!-- alice-sweep:dispatch -->` comments the first version left. Before updating, let her open work finish and merge or close her pull requests, or take `alice-bot` off the issues that should not start again: a round only an old comment records looks as if it never ran, so an @mention she already answered would count as new.
+The sweep now records each round in the item's description, and it does not read the `<!-- alice-sweep:dispatch -->` comments the first version left. A round only an old comment records looks as if it never ran, so an @mention she already answered would count as new. Before updating, let her open work finish, then do both: merge or close her pull requests, or add `skip-alice` to them; and take `alice-bot` off the open issues that should not start again. On an issue closed before the update she does not answer an @mention: reopen it.
 
 ## When a usage limit stops her
 

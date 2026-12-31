@@ -2255,8 +2255,10 @@ class Sessions:  # pylint: disable=too-few-public-methods
                 return account
             failures.append(f"account {account}: {error}")
             # An account that does not own the session answers "not found"; its owner answers
-            # "archived" once it is.
-            gone = gone and bool(re.search(r"not found|archived", error, re.IGNORECASE))
+            # "archived" once it is, which settles it whatever the other accounts say.
+            if re.search("archived", error, re.IGNORECASE):
+                raise SessionUnreachable("; ".join(failures), gone=True)
+            gone = gone and bool(re.search("not found", error, re.IGNORECASE))
         raise SessionUnreachable("; ".join(failures), gone=gone)
 
     def _signed_in(self, account: int) -> str | None:

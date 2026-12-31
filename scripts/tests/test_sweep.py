@@ -2905,6 +2905,17 @@ class SessionsTests(unittest.TestCase):
                 send("s1", "Issue #1")
             self.assertEqual(raised.exception.gone, gone, off)
 
+    def test_an_archived_session_is_gone_whatever_account_is_off(self):
+        """Only its owner answers "archived", so an account turned off cannot be hiding it; held
+        as reachable, the round would keep its account from new work for days."""
+        archived = mock.Mock(returncode=0, stderr="", stdout=json.dumps(
+            {"ok": False, "error": "cloud session s1 is archived and cannot accept new messages"}))
+        send = sweep.Sessions([1], off=(2,), log=lambda _line: None,
+                              run=FakeCommands({1: {"s1"}}, answer=archived))
+        with self.assertRaises(sweep.SessionUnreachable) as raised:
+            send("s1", "Issue #1")
+        self.assertTrue(raised.exception.gone)
+
     def test_a_rejected_sweep_key_is_one_problem_not_one_per_account(self):
         """The sweep's key to the secret store fails every account's read alike; no account is at
         fault."""
